@@ -412,7 +412,49 @@ dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
     uint16_t majorVer = OSSwapConstInt16(version[1]);
     NSLog(@"[ModInstaller] Main class version: %u.%u", majorVer, minorVer);
 
-    return _requiredJavaVersion = MAX(2, majorVer - 44);
+    int javaVersion = MAX(2, majorVer - 44);
+
+    // Forge and NeoForge installers are built for Java 8, but Java 8 cannot start on iOS 26+
+    // (it does not know -XX:+MirrorMappedCodeCache) and newer versions expect a newer runtime.
+    // Run them with the runtime the Minecraft version they install needs.
+    NSError *profileError;
+    NSData *profileData = [archive extractDataFromFile:@"install_profile.json" error:&profileError];
+    if (profileData && !profileError) {
+        NSDictionary *profile = [NSJSONSerialization JSONObjectWithData:profileData options:0 error:nil];
+        id mcVersion = nil;
+        if ([profile isKindOfClass:NSDictionary.class]) {
+            mcVersion = profile[@"minecraft"];
+            if (![mcVersion isKindOfClass:NSString.class] && [profile[@"install"] isKindOfClass:NSDictionary.class]) {
+                mcVersion = profile[@"install"][@"minecraft"];
+            }
+        }
+        if ([mcVersion isKindOfClass:NSString.class]) {
+            int installerJavaVersion = [self javaVersionForMinecraftVersion:mcVersion];
+            NSLog(@"[ModInstaller] Installer for Minecraft %@ needs Java %d", mcVersion, installerJavaVersion);
+            javaVersion = MAX(javaVersion, installerJavaVersion);
+        }
+    }
+
+    return _requiredJavaVersion = javaVersion;
+}
+
+- (int)javaVersionForMinecraftVersion:(NSString *)version {
+    NSArray<NSString *> *parts = [version componentsSeparatedByString:@"."];
+    int major = parts[0].intValue;
+    int minor = parts.count > 1 ? parts[1].intValue : 0;
+    int patch = parts.count > 2 ? parts[2].intValue : 0;
+    if (major >= 26) {
+        return 25;
+    } else if (major != 1) {
+        return 8;
+    } else if (minor > 20 || (minor == 20 && patch >= 5)) {
+        return 21;
+    } else if (minor >= 18) {
+        return 17;
+    } else if (minor == 17) {
+        return 16;
+    }
+    return 8;
 }
 
 - (void)showErrorMessage:(NSString *)message {

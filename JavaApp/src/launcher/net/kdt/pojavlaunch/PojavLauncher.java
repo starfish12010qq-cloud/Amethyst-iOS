@@ -78,6 +78,9 @@ public class PojavLauncher {
         MinecraftAccount account = MinecraftAccount.load(args[0]);
         JMinecraftVersionList.Version version = Tools.getVersionInfo(args[1]);
         System.out.println("Launching Minecraft " + version.id);
+        if (System.getProperty("pojav.internal.keepForgeSplash") == null && isForgeVersion(version)) {
+            disableFMLEarlyWindow(new File(Tools.DIR_GAME_PROFILE, "config/fml.toml"));
+        }
         String configPath;
         if (version.logging != null) {
             if (version.logging.client.file.id.equals("client-1.12.xml")) {
@@ -91,5 +94,36 @@ public class PojavLauncher {
         }
 
         Tools.launchMinecraft(account, version);
+    }
+
+    private static boolean isForgeVersion(JMinecraftVersionList.Version version) {
+        String hint = (version.id + " " + version.mainClass).toLowerCase(Locale.ROOT);
+        return hint.contains("forge") || hint.contains("cpw.mods.");
+    }
+
+    // The Forge/NeoForge early loading screen opens the game window itself and renders it from
+    // another thread, which the iOS window bridge does not handle. Leave the window to Minecraft.
+    private static void disableFMLEarlyWindow(File fmlToml) {
+        try {
+            String content = fmlToml.exists() ? Tools.read(fmlToml.getAbsolutePath()) : "";
+            String[] lines = content.split("\n", -1);
+            StringBuilder merged = new StringBuilder("earlyWindowControl = false\n");
+            for (int i = 0; i < lines.length; i++) {
+                if (i == lines.length - 1 && lines[i].isEmpty()) {
+                    break;
+                }
+                if (!lines[i].trim().startsWith("earlyWindowControl")) {
+                    merged.append(lines[i]).append('\n');
+                }
+            }
+            if (!merged.toString().equals(content)) {
+                fmlToml.getParentFile().mkdirs();
+                Tools.write(fmlToml.getAbsolutePath(), merged.toString());
+                System.out.println("Disabled FML early loading window in " + fmlToml.getAbsolutePath());
+            }
+        } catch (Throwable th) {
+            System.err.println("Unable to update " + fmlToml.getAbsolutePath());
+            th.printStackTrace();
+        }
     }
 }

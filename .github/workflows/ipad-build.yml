@@ -4,6 +4,8 @@ on:
   push:
     branches:
       - neoforge-1.21.1
+    paths-ignore:
+      - '**.md'
   workflow_dispatch:
     inputs:
       runner:

@@ -2,13 +2,16 @@
 
 > **이 저장소는 아이패드에서 NeoForge 1.21.1을 돌리려고 고친 비공식 포크예요.** 원본은 [AngelAuraMC/Amethyst-iOS](https://github.com/AngelAuraMC/Amethyst-iOS)예요.
 >
-> - 설치 파일: [Amethyst-NeoForge-iPad.ipa](https://github.com/starfish12010qq-cloud/Amethyst-iOS/releases/download/ipad-latest/Amethyst-NeoForge-iPad.ipa) (SideStore로 설치)
+> - 설치 파일 ([릴리스 페이지](https://github.com/starfish12010qq-cloud/Amethyst-iOS/releases/tag/ipad-latest))
+>   - [Amethyst-NeoForge-iPad.ipa](https://github.com/starfish12010qq-cloud/Amethyst-iOS/releases/download/ipad-latest/Amethyst-NeoForge-iPad.ipa): SideStore나 AltStore로 설치
+>   - [Amethyst-NeoForge-iPad-TrollStore.tipa](https://github.com/starfish12010qq-cloud/Amethyst-iOS/releases/download/ipad-latest/Amethyst-NeoForge-iPad-TrollStore.tipa): TrollStore로 설치 (JIT가 자동으로 켜져요)
+> - 아이패드에서 NeoForge 1.21.1 설치: JIT를 켠 뒤 프로필 만들기 → Forge/NeoForge 설치 → NeoForge → `21.1.x` 선택 → 설치가 끝나면 앱을 다시 열고 `neoforge-21.1.x` 프로필로 실행
 > - 고친 점
 >   - Forge/NeoForge 설치 프로그램을 설치할 마인크래프트 버전에 맞는 Java로 실행해요 (NeoForge 1.21.1은 Java 21). iPadOS 26 이상에서 설치 직후 앱이 꺼지던 문제를 고쳐요.
 >   - 게임 창이 준비될 때 비어 있는 콜백을 불러 튕기던 문제를 고쳐요 (`CallbackBridge_nativeSetInputReady` SIGSEGV).
 >   - Forge/NeoForge의 초기 로딩 창을 끄고 마인크래프트가 창을 직접 만들게 해요 (`config/fml.toml`의 `earlyWindowControl = false`).
 >   - NeoForge 모드팩을 받을 때 앱이 꺼지던 문제를 고쳐요. 모드팩이 쓰는 NeoForge 버전은 따로 설치해야 해요.
-> - 빌드: `.github/workflows/ipad-build.yml` (GitHub 기본 macOS 러너)
+> - 빌드: `.github/workflows/ipad-build.yml` (GitHub 기본 macOS Intel 러너, 코드가 바뀌어 올라오면 자동으로 다시 만들어요)
 
 [![Development build](https://github.com/AngelAuraMC/Amethyst-iOS/actions/workflows/development.yml/badge.svg?branch=main)](https://github.com/AngelAuraMC/Amethyst-iOS/actions/workflows/development.yml)
 [![Crowdin](https://badges.crowdin.net/angelauramc/localized.svg)](https://crowdin.com/project/angelauramc)

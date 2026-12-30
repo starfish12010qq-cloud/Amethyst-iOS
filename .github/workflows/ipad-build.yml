@@ -5,6 +5,16 @@ on:
     branches:
       - neoforge-1.21.1
   workflow_dispatch:
+    inputs:
+      runner:
+        description: GitHub-hosted macOS runner (arm64 runners are often short on capacity)
+        type: choice
+        default: macos-26-intel
+        options:
+          - macos-26-intel
+          - macos-15-intel
+          - macos-26
+          - macos-15
 
 permissions:
   contents: write
@@ -15,8 +25,8 @@ concurrency:
 
 jobs:
   build:
-    name: Build sideload ipa
-    runs-on: macos-26
+    name: Build ipa and tipa
+    runs-on: ${{ inputs.runner || 'macos-26-intel' }}
     timeout-minutes: 120
     env:
       HOMEBREW_NO_AUTO_UPDATE: '1'
@@ -33,27 +43,36 @@ jobs:
         with:
           distribution: zulu
           java-version: '8'
-          architecture: aarch64
 
       - name: Install build tools
         run: |
           brew install ldid make
+          uname -m
           xcodebuild -version
           cmake --version | head -1
           "$JAVA_HOME/bin/javac" -version
 
-      - name: Build ipa
+      - name: Build ipa (SideStore / AltStore)
         run: |
           JOBS=$(sysctl -n hw.ncpu)
           gmake -j"$JOBS" package PLATFORM=2 BOOTJDK="$JAVA_HOME/bin" JOBS="$JOBS"
           cp artifacts/org.angelauramc.amethyst-*-ios.ipa Amethyst-NeoForge-iPad.ipa
           ls -la Amethyst-NeoForge-iPad.ipa
 
+      - name: Build tipa (TrollStore)
+        run: |
+          JOBS=$(sysctl -n hw.ncpu)
+          gmake -j"$JOBS" package PLATFORM=2 BOOTJDK="$JAVA_HOME/bin" JOBS="$JOBS" TROLLSTORE_JIT_ENT=1
+          cp artifacts/org.angelauramc.amethyst-*-ios-trollstore.tipa Amethyst-NeoForge-iPad-TrollStore.tipa
+          ls -la Amethyst-NeoForge-iPad-TrollStore.tipa
+
       - name: Upload ipa
         uses: actions/upload-artifact@v4
         with:
           name: Amethyst-NeoForge-iPad
-          path: Amethyst-NeoForge-iPad.ipa
+          path: |
+            Amethyst-NeoForge-iPad.ipa
+            Amethyst-NeoForge-iPad-TrollStore.tipa
           retention-days: 30
 
       - name: Publish download
@@ -61,7 +80,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release delete ipad-latest --cleanup-tag --yes || true
-          gh release create ipad-latest Amethyst-NeoForge-iPad.ipa \
+          gh release create ipad-latest Amethyst-NeoForge-iPad.ipa Amethyst-NeoForge-iPad-TrollStore.tipa \
             --target "$GITHUB_SHA" \
             --title "Amethyst for iPad (NeoForge 1.21.1)" \
-            --notes "Sideload build of ${GITHUB_SHA::7} from the neoforge-1.21.1 branch. Install the .ipa with SideStore."
+            --notes "Build ${GITHUB_SHA::7} of the neoforge-1.21.1 branch. Amethyst-NeoForge-iPad.ipa: install with SideStore or AltStore. Amethyst-NeoForge-iPad-TrollStore.tipa: install with TrollStore."

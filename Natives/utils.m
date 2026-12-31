@@ -4,9 +4,13 @@
 #include <dlfcn.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 #include <unistd.h>
 #include <dirent.h>
+#include <mach-o/dyld.h>
+#include <sys/mman.h>
 
+#include "external/fishhook/fishhook.h"
 #include "utils.h"
 
 CFTypeRef SecTaskCopyValueForEntitlement(void* task, NSString* entitlement, CFErrorRef  _Nullable *error);
@@ -161,7 +165,16 @@ void setButtonPointerInteraction(UIButton *button) {
 
 __attribute__((noinline,optnone,naked))
 void* JIT26CreateRegionLegacy(size_t len) {
-    asm("brk #0x69 \n"
+    // x1 = 0: SideInstaller and siboot prepare x0..x0+x1 when both are set,
+    // and otherwise answer 0xE0000069 like Universal does
+    asm("mov x1, #0 \n"
+        "brk #0x69 \n"
+        "ret");
+}
+__attribute__((noinline,optnone,naked))
+void JIT26Detach(void) {
+    asm("mov x16, #0 \n"
+        "brk #0xf00d \n"
         "ret");
 }
 __attribute__((noinline,optnone,naked))
@@ -191,6 +204,54 @@ void JIT26PrepareRegionForPatching(void *addr, size_t size) {
 void JIT26SendJITScript(NSString* script) {
     NSCAssert(script, @"Script must not be nil");
     BreakSendJITScript((char*)script.UTF8String, script.length);
+}
+
+// SideInstaller and siboot answer the universal calls themselves and run no
+// script, so neither UniversalJIT26Extension.js nor the JVM's own brk #0x69
+// (BreakGetJITMapping, x0 = size) gets answered. With them, the JVM is told
+// there is no TXM, and the anonymous r-x map it then makes for its code cache
+// is replaced by a region the debugger allocated and prepared.
+static BOOL jit26NativeCalls;
+static BOOL jit26DetachAfterCodeCache;
+static BOOL jit26CodeCacheGiven;
+
+static void* hooked_jvm_mmap(void *addr, size_t len, int prot, int flags, int fd, off_t offset) {
+    if (!jit26CodeCacheGiven && addr == NULL && prot == (PROT_READ | PROT_EXEC) && (flags & MAP_ANON) && fd == -1) {
+        jit26CodeCacheGiven = YES;
+        // stderr is unbuffered, so these lines reach latestlog.txt even if the process dies right after
+        fprintf(stderr, "[JIT26] Asking the debugger for %zu MB for the code cache\n", len / (1024 * 1024));
+        void *map = JIT26PrepareRegion(NULL, len);
+        if (map) {
+            fprintf(stderr, "[JIT26] Got the code cache from the debugger at %p\n", map);
+            if (jit26DetachAfterCodeCache) {
+                fprintf(stderr, "[JIT26] Letting the debugger go\n");
+                JIT26Detach();
+            }
+            return map;
+        }
+        fprintf(stderr, "[JIT26] The debugger gave no region for the code cache\n");
+    }
+    return mmap(addr, len, prot, flags, fd, offset);
+}
+
+static void jit26RebindJVM(const struct mach_header *header, intptr_t slide) {
+    Dl_info info;
+    if (!dladdr(header, &info) || !info.dli_fname) return;
+    const char *name = strrchr(info.dli_fname, '/');
+    if (!name || strcmp(name, "/libjvm.dylib") != 0) return;
+    struct rebinding rebinding = {"mmap", hooked_jvm_mmap, NULL};
+    rebind_symbols_image((void *)header, slide, &rebinding, 1);
+}
+
+void JIT26UseNativeCalls(BOOL detachAfterCodeCache) {
+    if (jit26NativeCalls) return;
+    jit26NativeCalls = YES;
+    jit26DetachAfterCodeCache = detachAfterCodeCache;
+    _dyld_register_func_for_add_image(jit26RebindJVM);
+}
+
+BOOL JIT26UsesNativeCalls(void) {
+    return jit26NativeCalls;
 }
 
 BOOL JIT26IsLikelyDebuggerKeepAttached(void) {
@@ -238,9 +299,10 @@ BOOL DeviceHasTXMReal(void) {
     closedir(d);
     return access(txmPath, F_OK) == 0;
 }
-// Thin wrapper of DeviceHasJITFlags to respect overriden flag
+// Thin wrapper of DeviceHasJITFlags to respect overriden flag. The JVM asks
+// the debugger for its code cache with brk #0x69 when this is true.
 __exported BOOL DeviceHasTXM(void) {
-    return DeviceHasJITFlags(JIT_FLAG_HAS_TXM);
+    return DeviceHasJITFlags(JIT_FLAG_HAS_TXM) && !jit26NativeCalls;
 }
 
 JITFlags DeviceGetJITFlags(BOOL refresh) {

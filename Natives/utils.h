@@ -67,6 +67,10 @@ void JIT26PrepareRegionForPatching(void *addr, size_t len);
 void JIT26SetDetachAfterFirstBr(BOOL value);
 void JIT26SendJITScript(NSString* script);
 BOOL JIT26IsLikelyDebuggerKeepAttached(void);
+void JIT26Detach(void);
+// for debuggers that answer the universal calls without running scripts (SideInstaller, siboot)
+void JIT26UseNativeCalls(BOOL detachAfterCodeCache);
+BOOL JIT26UsesNativeCalls(void);
 
 // Device JIT flags
 typedef enum {

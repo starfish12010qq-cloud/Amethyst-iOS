@@ -111,7 +111,9 @@ int launchJVM(NSString *username, id launchTarget, int width, int height, int mi
     if (requiresTXMWorkaround) {
         static void *result;
         if(!result) result = JIT26CreateRegionLegacy(getpagesize());
-        if ((uint32_t)result != 0x690000E0) {
+        // SideInstaller and siboot write 0xE0000069 as a number; Universal's P0=E0000069 reads back as 0x690000E0
+        BOOL nativeCalls = (uint32_t)result == 0xE0000069;
+        if (!nativeCalls && (uint32_t)result != 0x690000E0) {
             munmap(result, getpagesize());
             // we can't continue since legacy script only allows calling breakpoint once
             NSString *inBundleScriptPath = [NSBundle.mainBundle pathForResource:@"UniversalJIT26" ofType:@"js"];
@@ -131,8 +133,13 @@ int launchJVM(NSString *username, id launchTarget, int width, int height, int mi
             [PLLogOutputView handleExitCode:1];
             return 1;
         }
-        JIT26SendJITScript([NSString stringWithContentsOfFile:[NSBundle.mainBundle pathForResource:@"UniversalJIT26Extension" ofType:@"js"]]);
-        JIT26SetDetachAfterFirstBr(!jit26AlwaysAttached);
+        if (nativeCalls) {
+            NSLog(@"[JavaLauncher] The debugger answers the universal calls without a script, so the code cache comes from JIT26PrepareRegion");
+            JIT26UseNativeCalls(!jit26AlwaysAttached);
+        } else {
+            JIT26SendJITScript([NSString stringWithContentsOfFile:[NSBundle.mainBundle pathForResource:@"UniversalJIT26Extension" ofType:@"js"]]);
+            JIT26SetDetachAfterFirstBr(!jit26AlwaysAttached);
+        }
         // make sure we don't get stuck in EXC_BAD_ACCESS
         task_set_exception_ports(mach_task_self(), EXC_MASK_BAD_ACCESS, 0, EXCEPTION_DEFAULT, MACHINE_THREAD_STATE);
     }
@@ -143,7 +150,12 @@ int launchJVM(NSString *username, id launchTarget, int width, int height, int mi
                 EXCEPTION_DEFAULT, THREAD_STATE_NONE);
         }
         // Activate Library Validation bypass for external runtime and dylibs (JNA, etc)
-        init_bypassDyldLibValidation();
+        if (JIT26UsesNativeCalls()) {
+            // patching dyld needs JIT26PrepareRegionForPatching, which only the extension script answers
+            NSLog(@"[DyldLVBypass] Hook disabled! The debugger can't prepare code for patching.");
+        } else {
+            init_bypassDyldLibValidation();
+        }
     } else {
         NSLog(@"[DyldLVBypass] Hook disabled! Loading unsigned dylib will cause code signature error.");
     }

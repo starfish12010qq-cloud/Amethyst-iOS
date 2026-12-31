@@ -255,17 +255,23 @@
     vc.whenItemSelected = ^void() {
         setPrefObject(@"internal.selected_account", BaseAuthenticator.current.authData[@"username"]);
         [self updateAccountInfo];
-        if (sender != self.accountButton) {
-            // Called from the play button, so call back to continue
+        // Called from the play button, so call back to continue. With Liquid Glass
+        // the play button is a bar button item and sender is a plain view that
+        // cannot send actions; the player taps Play again instead.
+        if (sender != self.accountButton && [sender isKindOfClass:UIControl.class]) {
             [sender sendActionsForControlEvents:UIControlEventPrimaryActionTriggered];
         }
     };
     vc.modalPresentationStyle = UIModalPresentationPopover;
     vc.preferredContentSize = CGSizeMake(350, 250);
 
+    UIView *anchor = sender;
+    if (anchor.window == nil) {
+        anchor = self.accountButton.window ? self.accountButton : self.view;
+    }
     UIPopoverPresentationController *popoverController = vc.popoverPresentationController;
-    popoverController.sourceView = sender;
-    popoverController.sourceRect = sender.bounds;
+    popoverController.sourceView = anchor;
+    popoverController.sourceRect = anchor.bounds;
     popoverController.permittedArrowDirections = UIPopoverArrowDirectionAny;
     popoverController.delegate = vc;
     [self presentViewController:vc animated:YES completion:nil];

@@ -141,8 +141,19 @@ typedef void(^XSTSCallback)(NSString *xsts, NSString *uhs);
 
     AFHTTPSessionManager *manager = AFHTTPSessionManager.manager;
     [manager GET:@"https://profile.xboxlive.com/users/me/profile/settings?settings=PublicGamerpic,Gamertag" parameters:nil headers:headers progress:nil success:^(NSURLSessionDataTask *task, NSDictionary *response) {
-        self.authData[@"profilePicURL"] = [NSString stringWithFormat:@"%@&h=120&w=120", response[@"profileUsers"][0][@"settings"][0][@"value"]];
-        self.authData[@"xboxGamertag"] = response[@"profileUsers"][0][@"settings"][1][@"value"];
+        NSArray *users = [response isKindOfClass:NSDictionary.class] ? response[@"profileUsers"] : nil;
+        NSArray *settings = ([users isKindOfClass:NSArray.class] && users.count > 0 &&
+            [users[0] isKindOfClass:NSDictionary.class]) ? users[0][@"settings"] : nil;
+        if ([settings isKindOfClass:NSArray.class]) {
+            for (NSDictionary *setting in settings) {
+                if (![setting isKindOfClass:NSDictionary.class]) continue;
+                if ([setting[@"id"] isEqual:@"PublicGamerpic"]) {
+                    self.authData[@"profilePicURL"] = [NSString stringWithFormat:@"%@&h=120&w=120", setting[@"value"]];
+                } else if ([setting[@"id"] isEqual:@"Gamertag"] && setting[@"value"]) {
+                    self.authData[@"xboxGamertag"] = setting[@"value"];
+                }
+            }
+        }
         callback(nil, YES);
     } failure:^(NSURLSessionDataTask *task, NSError *error) {
         callback(error, NO);
@@ -191,8 +202,9 @@ typedef void(^XSTSCallback)(NSString *xsts, NSString *uhs);
         callback(nil, [self saveChanges]);
     } failure:^(NSURLSessionDataTask *task, NSError *error) {
         NSData *errorData = error.userInfo[AFNetworkingOperationFailingURLResponseDataErrorKey];
-        NSDictionary *errorDict = [NSJSONSerialization JSONObjectWithData: errorData options:kNilOptions error:nil];
-        if ([errorDict[@"error"] isEqualToString:@"NOT_FOUND"]) {
+        NSDictionary *errorDict = [errorData isKindOfClass:NSData.class] ?
+            [NSJSONSerialization JSONObjectWithData: errorData options:kNilOptions error:nil] : nil;
+        if ([errorDict isKindOfClass:NSDictionary.class] && [errorDict[@"error"] isEqual:@"NOT_FOUND"]) {
             // If there is no profile, use the Xbox gamertag as username with Demo mode
             self.authData[@"profileId"] = @"00000000-0000-0000-0000-000000000000";
             self.authData[@"username"] = [NSString stringWithFormat:@"Demo.%@", self.authData[@"xboxGamertag"]];

@@ -258,21 +258,43 @@
 }
 
 - (void)callbackMicrosoftAuth:(id)status success:(BOOL)success forCell:(UITableViewCell *)cell {
-    if (status != nil) {
-        if (success) {
-            cell.detailTextLabel.text = status;
-        } else {
-            self.modalInPresentation = NO;
-            self.tableView.userInteractionEnabled = YES;
-            [self removeActivityIndicatorFrom:cell];
-            cell.detailTextLabel.text = [status localizedDescription];
-            NSData *errorData = ((NSError *)status).userInfo[AFNetworkingOperationFailingURLResponseDataErrorKey];
-            NSString *errorStr = [[NSString alloc] initWithData:errorData encoding:NSUTF8StringEncoding];
-            NSLog(@"[MSA] Error: %@", errorStr);
-            showDialog(localize(@"Error", nil), errorStr);
+    if (!success) {
+        // Failures arrive as an NSError (network), an NSString (Xbox account
+        // problems such as a missing profile or verification) or nil.
+        self.modalInPresentation = NO;
+        self.tableView.userInteractionEnabled = YES;
+        [self removeActivityIndicatorFrom:cell];
+        NSString *summary = nil;
+        NSString *message = nil;
+        if ([status isKindOfClass:NSError.class]) {
+            NSError *error = (NSError *)status;
+            summary = error.localizedDescription;
+            NSData *errorData = error.userInfo[AFNetworkingOperationFailingURLResponseDataErrorKey];
+            NSString *errorStr = [errorData isKindOfClass:NSData.class] ?
+                [[NSString alloc] initWithData:errorData encoding:NSUTF8StringEncoding] : nil;
+            message = errorStr.length > 0 ? [NSString stringWithFormat:@"%@\n\n%@", summary, errorStr] : summary;
+        } else if ([status isKindOfClass:NSString.class]) {
+            summary = (NSString *)status;
+            message = summary;
         }
-    } else if (success) {
-        self.whenItemSelected();
+        if (message.length == 0) {
+            summary = localize(@"Error", nil);
+            message = @"Microsoft sign-in did not finish. Please try again.";
+        }
+        cell.detailTextLabel.text = summary;
+        NSLog(@"[MSA] Error: %@", message);
+        showDialog(localize(@"Error", nil), message);
+        return;
+    }
+
+    if (status != nil) {
+        if ([status isKindOfClass:NSString.class]) {
+            cell.detailTextLabel.text = status;
+        }
+    } else {
+        if (self.whenItemSelected) {
+            self.whenItemSelected();
+        }
         [self removeActivityIndicatorFrom:cell];
         [self dismissViewControllerAnimated:YES completion:nil];
     }
@@ -285,7 +307,7 @@
 
 #pragma mark - ASWebAuthenticationPresentationContextProviding
 - (ASPresentationAnchor)presentationAnchorForWebAuthenticationSession:(ASWebAuthenticationSession *)session {
-    return UIApplication.sharedApplication.windows.firstObject;
+    return self.view.window ?: UIApplication.sharedApplication.windows.firstObject;
 }
 
 @end
